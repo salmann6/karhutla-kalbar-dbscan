@@ -1,0 +1,16 @@
+{
+  "sumber": "FIRMS (data asli)",
+  "periode": "2019-2025",
+  "min_confidence": 30,
+  "metode_wilayah": "batas administrasi (kalbar.geojson, 14 poligon)",
+  "eps_km": 3.0,
+  "min_samples": 15,
+  "n_titik": 31208,
+  "n_klaster": 312,
+  "n_noise": 9097,
+  "silhouette": 0.322,
+  "dbi": 0.5803,
+  "ari_stabilitas": 0.6108,
+  "musim_analisis": "semua",
+  "hanya_tipe_api_0": true
+}

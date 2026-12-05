@@ -1,25 +1,11 @@
-# 🎈 Blank app template
+# Klasterisasi Titik Panas Karhutla Kalimantan Barat (DBSCAN) 2019-2025
 
-A simple Streamlit app template for you to modify!
+Dashboard Streamlit untuk hasil klasterisasi titik panas MODIS (NASA FIRMS) dengan DBSCAN
+(eps 3 km, minPts 15).
 
-[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://blank-app-template.streamlit.app/)
+Menjalankan secara lokal:
 
-### How to run it on your own machine
+    pip install -r requirements.txt
+    streamlit run Streamlit_Salman_Al_Farizi.py
 
-Prerequisite: install `uv` if you don't already have it.
-
-```
-$ curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-
-1. Sync the dependencies
-
-   ```
-   $ uv sync
-   ```
-
-2. Run the app
-
-   ```
-   $ uv run streamlit run streamlit_app.py
-   ```
+Berkas data: `hotspot_klaster.csv` (titik beserta label klaster) dan `parameter_klaster.json` (parameter dan metrik model).
