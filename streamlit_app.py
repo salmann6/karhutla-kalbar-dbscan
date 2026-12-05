@@ -28,6 +28,7 @@ except NameError:
 
 DATA_FILE = BASE / "hotspot_klaster.csv"
 PARAM_FILE = BASE / "parameter_klaster.json"
+BATAS_FILE = BASE / "kalbar_batas.geojson"
 EARTH_R_KM = 6371.0088
 MAKS_TITIK_PETA = 40000
 MIN_TITIK_TAHUN_AKTIF = 5   # klaster "aktif" pada suatu tahun bila punya minimal sekian titik di tahun itu
@@ -55,6 +56,15 @@ def proyeksi_km(frame):
     x = EARTH_R_KM * np.deg2rad(frame["longitude"]) * np.cos(lat0)
     y = EARTH_R_KM * np.deg2rad(frame["latitude"])
     return np.c_[x, y]
+
+
+@st.cache_data(show_spinner=False)
+def muat_batas():
+    """Batas kabupaten/kota Kalbar (GADM) untuk latar peta; tanpa peta dasar online agar tidak gagal dimuat."""
+    try:
+        return json.loads(BATAS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return None
 
 
 @st.cache_data(show_spinner="Membaca data...")
@@ -252,8 +262,15 @@ with tab_peta:
                                  zoom=6.2)
         tooltip = {"html": "<b>Klaster {klaster_label}</b><br/>{tgl}<br/>{kabupaten}<br/>FRP: {frp_txt}",
                    "style": {"backgroundColor": "#16241E", "color": "white"}}
-        st.pydeck_chart(pdk.Deck(layers=[layer], initial_view_state=tampilan, tooltip=tooltip,
-                                 map_provider="carto", map_style="light"))
+        lapisan = [layer]
+        batas = muat_batas()
+        if batas is not None:
+            lapisan.insert(0, pdk.Layer(
+                "GeoJsonLayer", data=batas, stroked=True, filled=True,
+                get_fill_color=[238, 241, 238, 255], get_line_color=[120, 130, 125, 255],
+                line_width_min_pixels=1, pickable=False))
+        st.pydeck_chart(pdk.Deck(layers=lapisan, initial_view_state=tampilan, tooltip=tooltip,
+                                 map_provider=None, map_style=None))
         st.caption("Titik abu-abu transparan adalah noise: titik yang tidak cukup rapat untuk membentuk klaster.")
 
 # ----------------------------------------------------------------------------------------------
