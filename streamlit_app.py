@@ -14,6 +14,7 @@ import json
 from io import BytesIO
 from pathlib import Path
 
+import altair as alt
 import numpy as np
 import pandas as pd
 import pydeck as pdk
@@ -29,14 +30,16 @@ except NameError:
 DATA_FILE = BASE / "hotspot_klaster.csv"
 PARAM_FILE = BASE / "parameter_klaster.json"
 BATAS_FILE = BASE / "kalbar_batas.geojson"
+BATAS_FILE_LOKAL = BASE / "data" / "boundary" / "kalbar.geojson"
 EARTH_R_KM = 6371.0088
 MAKS_TITIK_PETA = 40000
+MAKS_TITIK_PETA_RINGAN = 12000   # batas titik di peta saat mode ringan aktif
 MIN_TITIK_TAHUN_AKTIF = 5   # klaster "aktif" pada suatu tahun bila punya minimal sekian titik di tahun itu
 MAKS_TITIK_EKSPERIMEN = 60000
 
 PALET = [(31, 120, 140), (217, 72, 15), (94, 60, 153), (46, 125, 50), (198, 40, 105), (0, 105, 92),
          (172, 120, 0), (60, 90, 170), (140, 60, 60), (90, 150, 90), (150, 90, 40), (70, 70, 110)]
-WARNA_NOISE = [160, 160, 160, 70]
+WARNA_NOISE = [190, 200, 195, 110]
 NAMA_BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
 
 st.set_page_config(page_title="Titik panas karhutla Kalimantan Barat", layout="wide")
@@ -61,10 +64,13 @@ def proyeksi_km(frame):
 @st.cache_data(show_spinner=False)
 def muat_batas():
     """Batas kabupaten/kota Kalbar (GADM) untuk latar peta; tanpa peta dasar online agar tidak gagal dimuat."""
-    try:
-        return json.loads(BATAS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return None
+    for path in (BATAS_FILE, BATAS_FILE_LOKAL):
+        if path.exists():
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+    return None
 
 
 @st.cache_data(show_spinner="Membaca data...")
@@ -141,6 +147,31 @@ def warna_titik(frame, mode):
     if mode == "Musim":
         return [[217, 72, 15, 190] if m == "kemarau" else [31, 120, 140, 190] for m in frame["musim"]]
     return [WARNA_NOISE if k == -1 else [*PALET[k % len(PALET)], 200] for k in frame["klaster"]]
+
+
+def grafik_bulan(seri):
+    """Diagram batang jumlah titik per bulan dengan urutan Jan-Des.
+    (st.bar_chart mengurutkan label teks menurut abjad, sehingga urutannya menjadi Agu, Apr, Des, ...)"""
+    jumlah = seri.reindex(range(1, 13), fill_value=0)
+    data = pd.DataFrame({"Bulan": NAMA_BULAN, "Titik": jumlah.to_numpy()})
+    return (
+        alt.Chart(data)
+        .mark_bar(color="#83C9FF")
+        .encode(
+            x=alt.X("Bulan:N", sort=NAMA_BULAN, title=None, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("Titik:Q", title=None),
+            tooltip=["Bulan", alt.Tooltip("Titik:Q", format=",")],
+        )
+        .properties(height=300)
+    )
+
+
+def tampil_grafik(grafik):
+    """Tampilkan grafik Altair selebar kolom; cocok untuk Streamlit versi baru maupun lama."""
+    try:
+        st.altair_chart(grafik, width="stretch")
+    except TypeError:
+        st.altair_chart(grafik, use_container_width=True)
 
 
 def fmt(angka, desimal=0):
@@ -230,45 +261,56 @@ tab_peta, tab_waktu, tab_klaster, tab_eksp, tab_tentang = st.tabs(
 # Tab 1: peta
 # ----------------------------------------------------------------------------------------------
 with tab_peta:
-    c1, c2 = st.columns([2, 1])
+    c1, c2, c3 = st.columns([2, 1, 1])
     with c1:
         mode_warna = st.radio("Warna titik berdasarkan", ["Klaster", "Tahun", "Musim"], horizontal=True)
     with c2:
         tampil_noise = st.checkbox("Tampilkan titik noise", value=True)
+    with c3:
+        mode_ringan = st.checkbox("Mode ringan", value=True,
+                                  help="Peta menampilkan contoh acak titik dan tanpa tooltip supaya lebih lancar "
+                                       "digeser. Matikan untuk melihat semua titik dengan tooltip.")
     p = f if tampil_noise else dalam
     if p.empty:
         st.info("Tidak ada titik untuk ditampilkan dengan pilihan ini.")
     else:
-        if len(p) > MAKS_TITIK_PETA:
-            p = p.sample(MAKS_TITIK_PETA, random_state=42)
-            st.caption(f"Peta menampilkan contoh acak {fmt(MAKS_TITIK_PETA)} titik agar tetap ringan. "
+        batas_titik = MAKS_TITIK_PETA_RINGAN if mode_ringan else MAKS_TITIK_PETA
+        if len(p) > batas_titik:
+            p = p.sample(batas_titik, random_state=42)
+            st.caption(f"Peta menampilkan contoh acak {fmt(batas_titik)} titik agar tetap ringan. "
                        "Angka ringkasan tetap dihitung dari semua titik.")
         p = p.copy()
         p["color"] = warna_titik(p, mode_warna)
-        p["klaster_label"] = np.where(p["klaster"] == -1, "noise", p["klaster"].astype(str))
-        p["tgl"] = p["acq_date"].dt.strftime("%d-%m-%Y").fillna("-")
-        p["frp_txt"] = p["frp"].round(1).astype(str)
+        if mode_ringan:
+            kolom_peta = ["longitude", "latitude", "color"]
+        else:
+            p["klaster_label"] = np.where(p["klaster"] == -1, "noise", p["klaster"].astype(str))
+            p["tgl"] = p["acq_date"].dt.strftime("%d-%m-%Y").fillna("-")
+            p["frp_txt"] = p["frp"].round(1).astype(str)
+            kolom_peta = ["longitude", "latitude", "color", "klaster_label", "tgl", "kabupaten", "frp_txt"]
         layer = pdk.Layer(
             "ScatterplotLayer",
-            data=p[["longitude", "latitude", "color", "klaster_label", "tgl", "kabupaten", "frp_txt"]],
+            data=p[kolom_peta],
             get_position=["longitude", "latitude"],
             get_fill_color="color",
             get_radius=800,
             radius_min_pixels=2,
             radius_max_pixels=7,
-            pickable=True,
+            pickable=not mode_ringan,
         )
         tampilan = pdk.ViewState(latitude=float(p["latitude"].median()), longitude=float(p["longitude"].median()),
                                  zoom=6.2)
-        tooltip = {"html": "<b>Klaster {klaster_label}</b><br/>{tgl}<br/>{kabupaten}<br/>FRP: {frp_txt}",
-                   "style": {"backgroundColor": "#16241E", "color": "white"}}
+        tooltip = False if mode_ringan else {
+            "html": "<b>Klaster {klaster_label}</b><br/>{tgl}<br/>{kabupaten}<br/>FRP: {frp_txt}",
+            "style": {"backgroundColor": "#16241E", "color": "#FFFFFF", "border": "1px solid #4F6B60",
+                      "padding": "6px 10px", "borderRadius": "6px"}}
         lapisan = [layer]
         batas = muat_batas()
         if batas is not None:
             lapisan.insert(0, pdk.Layer(
                 "GeoJsonLayer", data=batas, stroked=True, filled=True,
-                get_fill_color=[238, 241, 238, 255], get_line_color=[120, 130, 125, 255],
-                line_width_min_pixels=1, pickable=False))
+                get_fill_color=[255, 255, 255, 18], get_line_color=[160, 185, 175, 210],
+                line_width_min_pixels=1.2, pickable=False))
         st.pydeck_chart(pdk.Deck(layers=lapisan, initial_view_state=tampilan, tooltip=tooltip,
                                  map_provider=None, map_style=None))
         st.caption("Titik abu-abu transparan adalah noise: titik yang tidak cukup rapat untuk membentuk klaster.")
@@ -285,9 +327,7 @@ with tab_waktu:
         st.bar_chart(per_tahun)
     with w2:
         st.subheader("Titik panas per bulan")
-        per_bulan = f.groupby("bulan").size().reindex(range(1, 13), fill_value=0)
-        per_bulan.index = NAMA_BULAN
-        st.bar_chart(per_bulan)
+        tampil_grafik(grafik_bulan(f.groupby("bulan").size()))
     tabel_tahun = pd.DataFrame({
         "total_titik": f.groupby("tahun").size(),
         "titik_dalam_klaster": dalam.groupby("tahun").size(),
@@ -331,9 +371,7 @@ with tab_klaster:
             st.bar_chart(d.groupby("tahun").size())
         with d2:
             st.caption("Titik per bulan")
-            bulan_k = d.groupby("bulan").size().reindex(range(1, 13), fill_value=0)
-            bulan_k.index = NAMA_BULAN
-            st.bar_chart(bulan_k)
+            tampil_grafik(grafik_bulan(d.groupby("bulan").size()))
 
 # ----------------------------------------------------------------------------------------------
 # Tab 4: coba parameter DBSCAN
